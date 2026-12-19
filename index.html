@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>سباق الدراجات — Eng Amer Karim</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:#101a2e;color:#26324a;font-family:"Segoe UI",Tahoma,system-ui,sans-serif;overflow:hidden}
+#app{height:100%;display:flex;flex-direction:column}
+header{display:flex;align-items:center;justify-content:space-between;padding:6px 12px;background:#fff;border-bottom:3px solid #7ee0c0;flex:0 0 auto}
+header .name{font-weight:900;color:#ff7aa2;font-size:15px}
+header .title{font-size:14px;font-weight:800}
+#stage{position:relative;flex:1 1 auto;min-height:0}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#hud{position:absolute;inset:0;pointer-events:none;padding:8px 12px;display:flex;justify-content:space-between;font-size:14px;font-weight:900;color:#fff;text-shadow:0 2px 6px rgba(0,0,0,.35)}
+#hud .box{background:rgba(16,26,46,.6);border-radius:12px;padding:4px 10px}
+#overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(255,255,255,.95);text-align:center;padding:18px}
+#overlay.hide{display:none}
+#overlay h1{font-size:24px;color:#ff7aa2}
+#overlay p{font-size:15px;color:#26324a;line-height:1.8;max-width:560px;font-weight:600}
+.btn{cursor:pointer;border:0;border-radius:16px;padding:12px 30px;font-size:17px;font-weight:900;font-family:inherit;color:#26324a;background:linear-gradient(180deg,#7ee0c0,#37b98d);box-shadow:0 6px 0 #25936e}
+.btn:active{transform:translateY(3px);box-shadow:0 3px 0 #25936e}
+#pad{position:absolute;inset:auto 0 0 0;display:flex;justify-content:space-between;padding:10px 12px 16px;pointer-events:none}
+#pad .side{display:flex;gap:10px;pointer-events:auto}
+.key{width:72px;height:72px;border-radius:20px;background:rgba(255,255,255,.9);border:3px solid #26324a;color:#26324a;font-size:22px;font-weight:900;display:flex;align-items:center;justify-content:center;user-select:none;font-family:inherit}
+.key:active{background:#7ee0c0}
+footer{flex:0 0 auto;padding:5px 12px;font-size:11px;color:#fff;text-align:center;background:#26324a}
+</style>
+</head>
+<body>
+<div id="app">
+  <header><span class="name">Eng Amer Karim</span><span class="title">سباق الدراجات</span></header>
+  <div id="stage">
+    <canvas id="c"></canvas>
+    <div id="hud"><div class="box" id="hudL">0 م</div><div class="box" id="hudR">♥♥♥</div></div>
+    <div id="pad">
+      <div class="side"><div class="key" data-k="left">◀</div><div class="key" data-k="right">▶</div></div>
+      <div class="side"><div class="key" data-k="brake">فرامل</div><div class="key" data-k="gas">بنزين</div></div>
+    </div>
+    <div id="overlay">
+      <h1>سباق الدراجات</h1>
+      <p id="ovText">سوق عربيتك على الطريق، خد بالك من العوائق والعربيات، ووصل خط النهاية. الثعلب المكار مستني في الآخر.</p>
+      <button class="btn" id="ovBtn">انطلق</button>
+      <p style="font-size:12px;color:#7b88a1">كيبورد: ← → للتوجيه · ↑ بنزين · ↓ فرامل · R إعادة</p>
+    </div>
+  </div>
+  <footer>تصميم وتطوير: Eng Amer Karim · لعبة أصلية</footer>
+</div>
+<script>
+(function(){
+"use strict";
+const CFG={"title": "سباق الدراجات", "seed": 1814, "pal": {"sky1": "#7fd4ff", "sky2": "#c9f0ff", "ground": "#ffd166", "accent": "#ff7aa2", "hero": "#4ecdc4", "foe": "#ff6b6b", "ink": "#26324a"}};
+const cvs=document.getElementById('c'),ctx=cvs.getContext('2d');
+let W=960,H=540,DPR=Math.min(2,window.devicePixelRatio||1);
+function resize(){const r=cvs.parentElement.getBoundingClientRect();W=Math.max(320,r.width);H=Math.max(240,r.height);cvs.width=W*DPR;cvs.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0);}
+addEventListener('resize',resize);
+let AC=null;function ac(){if(!AC){try{AC=new(window.AudioContext||window.webkitAudioContext)();}catch(e){}}return AC();}
+function beep(f,d,t,v){const a=ac();if(!a)return;const o=a.createOscillator(),g=a.createGain();o.type=t||'square';o.frequency.value=f;g.gain.value=v||0.05;o.connect(g);g.connect(a.destination);const n=a.currentTime;o.start(n);g.gain.exponentialRampToValueAtTime(0.0001,n+d);o.stop(n+d+0.02);}
+const SFX={crash:()=>beep(120,0.22,'sawtooth',0.08),coin:()=>{beep(900,0.08,'sine',0.05);setTimeout(()=>beep(1200,0.1,'sine',0.04),70);},
+ win:()=>{[523,659,784,1046].forEach((f,i)=>setTimeout(()=>beep(f,0.16,'triangle',0.06),i*110));},
+ lose:()=>{[400,320,240,170].forEach((f,i)=>setTimeout(()=>beep(f,0.2,'sawtooth',0.06),i*130));}};
+function rng(s){let x=s>>>0;return function(){x=(x*1664525+1013904223)>>>0;return x/4294967296;};}
+
+const GOAL=1500;
+const G={state:'menu',dist:0,hp:3,score:0,speed:2.4,t:0,shake:0};
+let car,obstacles=[],coins=[],roadOff=0,parts=[];
+const keys={left:false,right:false,gas:false,brake:false};
+
+function reset(){
+  G.dist=0;G.hp=3;G.score=0;G.speed=2.4;G.shake=0;obstacles=[];coins=[];parts=[];roadOff=0;
+  car={x:0.5,y:0.78};
+  const R=rng(CFG.seed);
+  for(let i=0;i<26;i++){
+    obstacles.push({z:120+i*90+R()*40,lane:R()<0.5?0.22:0.78,type:R()<0.35?'cone':'car'});
+    if(R()<0.7) coins.push({z:130+i*90+R()*30,lane:0.2+R()*0.6,got:false});
+  }
+  G.state='play';document.getElementById('overlay').classList.add('hide');upd();
+}
+function upd(){document.getElementById('hudL').textContent=Math.round(G.dist)+' م';document.getElementById('hudR').textContent='♥'.repeat(Math.max(0,G.hp))+'♡'.repeat(Math.max(0,3-G.hp));}
+function show(t,x,b){document.querySelector('#overlay h1').textContent=t;document.getElementById('ovText').textContent=x;document.getElementById('ovBtn').textContent=b;document.getElementById('overlay').classList.remove('hide');}
+document.getElementById('ovBtn').onclick=()=>{ac();reset();};
+const KMAP={ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',ArrowUp:'gas',KeyW:'gas',ArrowDown:'brake',KeyS:'brake'};
+addEventListener('keydown',e=>{if(KMAP[e.code]){keys[KMAP[e.code]]=true;e.preventDefault();}if(e.code==='KeyR'&&G.state==='play')reset();});
+addEventListener('keyup',e=>{if(KMAP[e.code]){keys[KMAP[e.code]]=false;e.preventDefault();}});
+document.querySelectorAll('#pad .key').forEach(el=>{const k=el.dataset.k;
+  el.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true;});
+  el.addEventListener('pointerup',e=>{e.preventDefault();keys[k]=false;});
+  el.addEventListener('pointerleave',()=>{keys[k]=false;});
+});
+
+function update(){
+  G.t++;
+  const maxS=6.6;
+  if(keys.gas)G.speed=Math.min(maxS,G.speed+0.045);
+  else if(keys.brake)G.speed=Math.max(1.2,G.speed-0.08);
+  else G.speed=Math.max(2.2,G.speed-0.012);
+  const steer=0.028*(0.6+G.speed/maxS);
+  if(keys.left)car.x-=steer;
+  if(keys.right)car.x+=steer;
+  car.x=Math.max(0.1,Math.min(0.9,car.x));
+  G.dist+=G.speed*0.55;
+  roadOff=(roadOff+G.speed*2.2)%80;
+  if(G.shake>0)G.shake--;
+  for(const o of obstacles){
+    o.z-=G.speed*1.6;
+    if(o.z<2&&o.z>-2&&!o.hit){
+      if(Math.abs(o.lane-car.x)<0.14){o.hit=true;G.hp--;G.shake=16;SFX.crash();G.speed*=0.55;upd();
+        if(G.hp<=0){G.state='lose';SFX.lose();show('خسرت','خبطت كتير بعد '+Math.round(G.dist)+' متر. جرّب تاني!','حاول تاني');}}
+    }
+  }
+  obstacles=obstacles.filter(o=>o.z>0);
+  for(const c of coins){c.z-=G.speed*1.6;
+    if(!c.got&&c.z<3&&c.z>-3&&Math.abs(c.lane-car.x)<0.16){c.got=true;G.score+=30;SFX.coin();upd();}}
+  coins=coins.filter(c=>c.z>0);
+  if(G.dist>=GOAL&&G.state==='play'){G.state='win';SFX.win();show('كسبت! 🏁','وصلت خط النهاية! النقاط '+G.score+' والقلوب الفاضلة '+G.hp+'.','العب تاني');}
+  for(const p of parts){p.x+=p.vx;p.y+=p.vy;p.life--;}
+  parts=parts.filter(p=>p.life>0);
+}
+function draw(){
+  const p=CFG.pal;
+  ctx.fillStyle=p.sky1;ctx.fillRect(0,0,W,H*0.24);
+  ctx.fillStyle='#6cc07a';ctx.fillRect(0,H*0.18,W,H*0.1);
+  // road
+  const horizon=H*0.26;
+  ctx.fillStyle='#3a3f4b';ctx.beginPath();ctx.moveTo(W*0.32,horizon);ctx.lineTo(W*0.68,horizon);ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#4a5060';ctx.beginPath();ctx.moveTo(W*0.33,horizon);ctx.lineTo(W*0.4,horizon);ctx.lineTo(W*0.28,H);ctx.lineTo(0,H);ctx.closePath();ctx.fill();
+  ctx.beginPath();ctx.moveTo(W*0.6,horizon);ctx.lineTo(W*0.67,horizon);ctx.lineTo(W,H);ctx.lineTo(W*0.72,H);ctx.closePath();ctx.fill();
+  // dashes
+  ctx.fillStyle='#ffd166';
+  for(let i=0;i<9;i++){
+    const z=((i*80+roadOff)%720)+20;
+    const t=1-z/760;
+    const y=horizon+(H-horizon)*Math.pow(t,1.6);
+    const w=2+16*Math.pow(t,1.6);
+    ctx.fillRect(W*0.5-w/2,y,w,6+22*Math.pow(t,1.6));
+  }
+  // objects
+  const all=[];
+  for(const o of obstacles)all.push({z:o.z,kind:o.type,lane:o.lane});
+  for(const c of coins)if(!c.got)all.push({z:c.z,kind:'coin',lane:c.lane});
+  all.sort((a,b)=>b.z-a.z);
+  for(const it of all){
+    if(it.z<4||it.z>700)continue;
+    const t=1-it.z/760;
+    const y=horizon+(H-horizon)*Math.pow(t,1.6);
+    const sc=0.12+1.5*Math.pow(t,1.7);
+    const x=W*0.5+(it.lane-0.5)*W*(0.36+0.9*Math.pow(t,1.6))*2;
+    if(it.kind==='coin'){
+      ctx.fillStyle='#ffd166';ctx.beginPath();ctx.arc(x,y,9*sc,0,7);ctx.fill();
+      ctx.strokeStyle='#e0a800';ctx.lineWidth=2*sc;ctx.stroke();
+    } else if(it.kind==='cone'){
+      ctx.fillStyle='#ff8c42';ctx.beginPath();ctx.moveTo(x,y-26*sc);ctx.lineTo(x+16*sc,y);ctx.lineTo(x-16*sc,y);ctx.closePath();ctx.fill();
+      ctx.fillStyle='#fff';ctx.fillRect(x-12*sc,y-14*sc,24*sc,5*sc);
+    } else {
+      ctx.fillStyle=CFG.pal.foe;ctx.beginPath();ctx.roundRect?ctx.roundRect(x-24*sc,y-34*sc,48*sc,34*sc,6*sc):ctx.rect(x-24*sc,y-34*sc,48*sc,34*sc);ctx.fill();
+      ctx.fillStyle='#bfe9ff';ctx.fillRect(x-18*sc,y-28*sc,36*sc,14*sc);
+      ctx.fillStyle='#26324a';ctx.beginPath();ctx.arc(x-14*sc,y-4*sc,5*sc,0,7);ctx.arc(x+14*sc,y-4*sc,5*sc,0,7);ctx.fill();
+    }
+  }
+  // player car
+  const cx=W*0.5+(car.x-0.5)*W*1.5;
+  const cy=H*0.86;
+  const sh=G.shake>0?(Math.random()-0.5)*8:0;
+  ctx.save();ctx.translate(cx+sh,cy);
+  ctx.fillStyle=CFG.pal.hero;
+  ctx.beginPath();ctx.roundRect?ctx.roundRect(-62,-92,124,86,16):ctx.rect(-62,-92,124,86);ctx.fill();
+  ctx.fillStyle='#d7f6ff';ctx.beginPath();ctx.roundRect?ctx.roundRect(-46,-80,92,34,10):ctx.rect(-46,-80,92,34);ctx.fill();
+  ctx.fillStyle='#26324a';ctx.beginPath();ctx.arc(-40,-8,14,0,7);ctx.arc(40,-8,14,0,7);ctx.fill();
+  ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(-40,-8,6,0,7);ctx.arc(40,-8,6,0,7);ctx.fill();
+  ctx.fillStyle='#ffe0c2';ctx.beginPath();ctx.arc(0,-60,14,0,7);ctx.fill();
+  ctx.fillStyle='#26324a';ctx.beginPath();ctx.arc(-4,-62,2.6,0,7);ctx.arc(6,-62,2.6,0,7);ctx.fill();
+  ctx.restore();
+  // speedometer
+  ctx.fillStyle='rgba(16,26,46,.55)';ctx.fillRect(W-140,H-58,126,40);
+  ctx.fillStyle='#fff';ctx.font='900 16px Tahoma';ctx.textAlign='center';
+  ctx.fillText(Math.round(G.speed*20)+' كم/س',W-77,H-32);ctx.textAlign='start';
+  // progress
+  const pw=W*0.42,pxs=(W-pw)/2;
+  ctx.fillStyle='rgba(255,255,255,.5)';ctx.fillRect(pxs,16,pw,9);
+  ctx.fillStyle=CFG.pal.accent;ctx.fillRect(pxs,16,pw*Math.min(1,G.dist/GOAL),9);
+}
+let last=performance.now();
+function loop(now){const dt=Math.min(0.05,(now-last)/1000);last=now;if(G.state==='play')update();
+  if(G.state==='menu'){ctx.fillStyle='#101a2e';ctx.fillRect(0,0,W,H);}else draw();requestAnimationFrame(loop);}
+resize();requestAnimationFrame(loop);
+window.GAME={get state(){return G.state;},get dist(){return Math.round(G.dist);},get hp(){return G.hp;},get score(){return G.score;},
+ get lane(){return +car.x.toFixed(2);},start:reset,steer:(v)=>{car.x=v;}};
+})();
+</script>
+</body>
+</html>
